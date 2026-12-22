@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
 namespace PhoneBox.Agent;
@@ -411,19 +412,25 @@ public sealed partial class BatteryMonitor
     /// </summary>
     internal static bool LogitechStopped(Func<bool>? stillEnabled) => stillEnabled?.Invoke() == false;
 
+    [GeneratedRegex(@"\s\(\d+\)$")]
+    private static partial Regex LogitechTwinName();
+
     /// <summary>How long the last reading of a Logitech device stays on the widget after the device stops answering.</summary>
     internal const long LogitechKeepMs = 10 * 60_000;
 
     /// <summary>
     /// A keyboard or mouse that is asleep or busy does not answer one scan, but its battery does not change in a few
     /// minutes: the last reading stays until <see cref="LogitechKeepMs"/> has passed, so that the widget does not lose
-    /// the device on every missed answer. shortcut: two devices of one model are kept under their "(2)" names, which
-    /// can swap between scans; the stale twin goes after <see cref="LogitechKeepMs"/>.
+    /// the device on every missed answer. Readings are kept by name, and two devices of one model are told apart by
+    /// a "(2)" suffix that follows the scan order, not the device: those readings are not kept, so that a twin never
+    /// shows a reading that belongs to the other. shortcut: the second of two identical devices is not kept while
+    /// silent; upgrade by keying readings on receiver path and index.
     /// </summary>
     internal static List<DeviceBattery> LogitechKeepRecent(IReadOnlyList<DeviceBattery> fresh,
         Dictionary<string, (DeviceBattery Reading, long At)> seen, long now)
     {
-        foreach (var device in fresh) seen[device.Name] = (device, now);
+        foreach (var device in fresh)
+            if (!LogitechTwinName().IsMatch(device.Name)) seen[device.Name] = (device, now);
         foreach (var name in seen.Where(s => now - s.Value.At > LogitechKeepMs).Select(s => s.Key).ToList()) seen.Remove(name);
         return seen.Values.Select(s => s.Reading).ToList();
     }

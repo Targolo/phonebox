@@ -1519,4 +1519,16 @@ public class BatteryTests
         Assert.Empty(BatteryMonitor.LogitechKeepRecent([], seen, BatteryMonitor.LogitechKeepMs + 1));
         Assert.Empty(seen);
     }
+
+    [Fact]
+    public void LogitechKeepRecent_DoesNotKeepTheNumberedTwinOfAnIdenticalDevice()
+    {
+        var seen = new Dictionary<string, (DeviceBattery Reading, long At)>();
+        BatteryMonitor.LogitechKeepRecent([new("G502", 10, "mouse", null), new("G502 (2)", 90, "mouse", null)], seen, 0);
+
+        // only the second one answers and is now named "G502": no stale "G502 (2)" next to it
+        var next = BatteryMonitor.LogitechKeepRecent([new("G502", 89, "mouse", null)], seen, 20_000);
+
+        Assert.Equal(89, Assert.Single(next).Level);
+    }
 }
