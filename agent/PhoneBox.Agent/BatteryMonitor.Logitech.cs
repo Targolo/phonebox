@@ -423,7 +423,7 @@ public sealed partial class BatteryMonitor
     /// minutes: the last reading stays until <see cref="LogitechKeepMs"/> has passed, so that the widget does not lose
     /// the device on every missed answer. Readings are kept by name, and two devices of one model are told apart by
     /// a "(2)" suffix that follows the scan order, not the device: those readings are not kept, so that a twin never
-    /// shows a reading that belongs to the other. shortcut: the second of two identical devices is not kept while
+    /// shows a reading that belongs to the other; a numbered device that answered this scan is listed as always. shortcut: the second of two identical devices is not kept while
     /// silent; upgrade by keying readings on receiver path and index.
     /// </summary>
     internal static List<DeviceBattery> LogitechKeepRecent(IReadOnlyList<DeviceBattery> fresh,
@@ -432,7 +432,8 @@ public sealed partial class BatteryMonitor
         foreach (var device in fresh)
             if (!LogitechTwinName().IsMatch(device.Name)) seen[device.Name] = (device, now);
         foreach (var name in seen.Where(s => now - s.Value.At > LogitechKeepMs).Select(s => s.Key).ToList()) seen.Remove(name);
-        return seen.Values.Select(s => s.Reading).ToList();
+        var answered = fresh.Select(d => d.Name).ToHashSet();
+        return [.. fresh, .. seen.Values.Select(s => s.Reading).Where(d => !answered.Contains(d.Name))];
     }
 
     /// <summary>What a ping of a device index came to: an answer, silence, or the scan budget cutting the wait short.</summary>
