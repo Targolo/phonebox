@@ -1489,4 +1489,34 @@ public class BatteryTests
         // the merge keeps one reading per name: the devices have to be told apart before it
         Assert.Equal(2, merged.Count);
     }
+
+    [Fact]
+    public void LogitechKeepRecent_KeepsTheLastReadingOfADeviceThatStoppedAnswering()
+    {
+        var seen = new Dictionary<string, (DeviceBattery Reading, long At)>();
+        var mouse = new DeviceBattery("MX Master 3S", 55, "mouse", false);
+        var keyboard = new DeviceBattery("MX Keys S", 30, "keyboard", false);
+
+        Assert.Equal(2, BatteryMonitor.LogitechKeepRecent([mouse, keyboard], seen, 0).Count);
+
+        // the keyboard went to sleep: it stays, with its last level
+        var next = BatteryMonitor.LogitechKeepRecent([mouse with { Level = 54 }], seen, 20_000);
+        Assert.Equal(2, next.Count);
+        Assert.Equal(54, next.Single(d => d.Name == "MX Master 3S").Level);
+        Assert.Equal(30, next.Single(d => d.Name == "MX Keys S").Level);
+
+        // a scan that finds nothing does not empty the widget either
+        Assert.Equal(2, BatteryMonitor.LogitechKeepRecent([], seen, 40_000).Count);
+    }
+
+    [Fact]
+    public void LogitechKeepRecent_ForgetsADeviceThatStaysSilentTooLong()
+    {
+        var seen = new Dictionary<string, (DeviceBattery Reading, long At)>();
+        BatteryMonitor.LogitechKeepRecent([new DeviceBattery("MX Keys S", 30, "keyboard", false)], seen, 0);
+
+        Assert.Single(BatteryMonitor.LogitechKeepRecent([], seen, BatteryMonitor.LogitechKeepMs));
+        Assert.Empty(BatteryMonitor.LogitechKeepRecent([], seen, BatteryMonitor.LogitechKeepMs + 1));
+        Assert.Empty(seen);
+    }
 }

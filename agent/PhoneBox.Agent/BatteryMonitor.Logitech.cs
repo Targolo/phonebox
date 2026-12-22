@@ -411,6 +411,23 @@ public sealed partial class BatteryMonitor
     /// </summary>
     internal static bool LogitechStopped(Func<bool>? stillEnabled) => stillEnabled?.Invoke() == false;
 
+    /// <summary>How long the last reading of a Logitech device stays on the widget after the device stops answering.</summary>
+    internal const long LogitechKeepMs = 10 * 60_000;
+
+    /// <summary>
+    /// A keyboard or mouse that is asleep or busy does not answer one scan, but its battery does not change in a few
+    /// minutes: the last reading stays until <see cref="LogitechKeepMs"/> has passed, so that the widget does not lose
+    /// the device on every missed answer. shortcut: two devices of one model are kept under their "(2)" names, which
+    /// can swap between scans; the stale twin goes after <see cref="LogitechKeepMs"/>.
+    /// </summary>
+    internal static List<DeviceBattery> LogitechKeepRecent(IReadOnlyList<DeviceBattery> fresh,
+        Dictionary<string, (DeviceBattery Reading, long At)> seen, long now)
+    {
+        foreach (var device in fresh) seen[device.Name] = (device, now);
+        foreach (var name in seen.Where(s => now - s.Value.At > LogitechKeepMs).Select(s => s.Key).ToList()) seen.Remove(name);
+        return seen.Values.Select(s => s.Reading).ToList();
+    }
+
     /// <summary>What a ping of a device index came to: an answer, silence, or the scan budget cutting the wait short.</summary>
     internal enum LogitechPingOutcome { Answer, Silent, Cut }
 

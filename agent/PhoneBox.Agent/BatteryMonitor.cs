@@ -33,6 +33,7 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
     private IReadOnlyList<DeviceBattery> _sonixDevices = [];
     private IReadOnlyList<DeviceBattery> _vgnDevices = [];
     private IReadOnlyList<DeviceBattery> _logitechDevices = [];
+    private readonly Dictionary<string, (DeviceBattery Reading, long At)> _logitechSeen = [];
     private Task? _razerTask;
     private Task? _corsairTask;
     private Task? _sonixTask;
@@ -150,6 +151,7 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                 {
                     lock (_publishLock)
                     {
+                        _logitechSeen.Clear();
                         _logitechDevices = [];
                         PublishWindowsDevices();
                     }
@@ -163,7 +165,8 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                         lock (_publishLock)
                         {
                             // turned off while the devices were read: nothing of it is shown
-                            _logitechDevices = LogitechEnabled ? logitech : [];
+                            if (LogitechEnabled) _logitechDevices = LogitechKeepRecent(logitech, _logitechSeen, Environment.TickCount64);
+                            else { _logitechSeen.Clear(); _logitechDevices = []; }
                             PublishWindowsDevices();
                         }
                     }, ct);
