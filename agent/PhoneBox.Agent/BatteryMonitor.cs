@@ -33,6 +33,7 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
     private IReadOnlyList<DeviceBattery> _sonixDevices = [];
     private IReadOnlyList<DeviceBattery> _vgnDevices = [];
     private IReadOnlyList<DeviceBattery> _logitechDevices = [];
+    private IReadOnlyList<DeviceBattery> _logitechKept = []; // the last readings of those silent now
     private readonly Dictionary<string, (DeviceBattery Reading, long At)> _logitechSeen = [];
     private Task? _razerTask;
     private Task? _corsairTask;
@@ -152,7 +153,7 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                     lock (_publishLock)
                     {
                         _logitechSeen.Clear();
-                        _logitechDevices = [];
+                        _logitechDevices = _logitechKept = [];
                         PublishWindowsDevices();
                     }
                 }
@@ -165,8 +166,12 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                         lock (_publishLock)
                         {
                             // turned off while the devices were read: nothing of it is shown
-                            if (LogitechEnabled) _logitechDevices = LogitechKeepRecent(logitech, _logitechSeen, Environment.TickCount64);
-                            else { _logitechSeen.Clear(); _logitechDevices = []; }
+                            if (LogitechEnabled)
+                            {
+                                _logitechDevices = logitech;
+                                _logitechKept = LogitechKeepRecent(logitech, _logitechSeen, Environment.TickCount64);
+                            }
+                            else { _logitechSeen.Clear(); _logitechDevices = _logitechKept = []; }
                             PublishWindowsDevices();
                         }
                     }, ct);
@@ -229,8 +234,8 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
 #if WINDOWS
     // Called under _publishLock. The merge matches by name, so it serves every USB source.
     private void PublishWindowsDevices()
-        => _devices = SortDevices(MergeRazerIntoBluetooth(_btDevices,
-            _razerDevices.Concat(_corsairDevices).Concat(_sonixDevices).Concat(_vgnDevices).Concat(_logitechDevices)));
+        => _devices = SortDevices(AddKept(MergeRazerIntoBluetooth(_btDevices,
+            _razerDevices.Concat(_corsairDevices).Concat(_sonixDevices).Concat(_vgnDevices).Concat(_logitechDevices)), _logitechKept));
 #endif
 
 #if !WINDOWS

@@ -1490,6 +1490,10 @@ public class BatteryTests
         Assert.Equal(2, merged.Count);
     }
 
+    // what the widget lists after one scan, with nothing on Bluetooth
+    private static List<DeviceBattery> LogitechListed(List<DeviceBattery> fresh, Dictionary<string, (DeviceBattery Reading, long At)> seen, long now) =>
+        BatteryMonitor.AddKept(fresh, BatteryMonitor.LogitechKeepRecent(fresh, seen, now));
+
     [Fact]
     public void LogitechKeepRecent_KeepsTheLastReadingOfADeviceThatStoppedAnswering()
     {
@@ -1497,26 +1501,26 @@ public class BatteryTests
         var mouse = new DeviceBattery("MX Master 3S", 55, "mouse", false);
         var keyboard = new DeviceBattery("MX Keys S", 30, "keyboard", false);
 
-        Assert.Equal(2, BatteryMonitor.LogitechKeepRecent([mouse, keyboard], seen, 0).Count);
+        Assert.Equal(2, LogitechListed([mouse, keyboard], seen, 0).Count);
 
         // the keyboard went to sleep: it stays, with its last level
-        var next = BatteryMonitor.LogitechKeepRecent([mouse with { Level = 54 }], seen, 20_000);
+        var next = LogitechListed([mouse with { Level = 54 }], seen, 20_000);
         Assert.Equal(2, next.Count);
         Assert.Equal(54, next.Single(d => d.Name == "MX Master 3S").Level);
         Assert.Equal(30, next.Single(d => d.Name == "MX Keys S").Level);
 
         // a scan that finds nothing does not empty the widget either
-        Assert.Equal(2, BatteryMonitor.LogitechKeepRecent([], seen, 40_000).Count);
+        Assert.Equal(2, LogitechListed([], seen, 40_000).Count);
     }
 
     [Fact]
     public void LogitechKeepRecent_ForgetsADeviceThatStaysSilentTooLong()
     {
         var seen = new Dictionary<string, (DeviceBattery Reading, long At)>();
-        BatteryMonitor.LogitechKeepRecent([new DeviceBattery("MX Keys S", 30, "keyboard", false)], seen, 0);
+        LogitechListed([new DeviceBattery("MX Keys S", 30, "keyboard", false)], seen, 0);
 
-        Assert.Single(BatteryMonitor.LogitechKeepRecent([], seen, BatteryMonitor.LogitechKeepMs));
-        Assert.Empty(BatteryMonitor.LogitechKeepRecent([], seen, BatteryMonitor.LogitechKeepMs + 1));
+        Assert.Single(LogitechListed([], seen, BatteryMonitor.LogitechKeepMs));
+        Assert.Empty(LogitechListed([], seen, BatteryMonitor.LogitechKeepMs + 1));
         Assert.Empty(seen);
     }
 
@@ -1526,11 +1530,33 @@ public class BatteryTests
         var seen = new Dictionary<string, (DeviceBattery Reading, long At)>();
         // while both answer, both are listed
         Assert.Equal([("G502", 10), ("G502 (2)", 90)],
-            BatteryMonitor.LogitechKeepRecent([new("G502", 10, "mouse", null), new("G502 (2)", 90, "mouse", null)], seen, 0).Select(d => (d.Name, (int)d.Level)));
+            LogitechListed([new("G502", 10, "mouse", null), new("G502 (2)", 90, "mouse", null)], seen, 0).Select(d => (d.Name, (int)d.Level)));
 
         // only the second one answers and is now named "G502": no stale "G502 (2)" next to it
-        var next = BatteryMonitor.LogitechKeepRecent([new("G502", 89, "mouse", null)], seen, 20_000);
+        var next = LogitechListed([new("G502", 89, "mouse", null)], seen, 20_000);
 
         Assert.Equal(89, Assert.Single(next).Level);
+    }
+
+    [Fact]
+    public void AKeptLogitechReadingNeverReplacesACurrentBluetoothOne()
+    {
+        var seen = new Dictionary<string, (DeviceBattery Reading, long At)>();
+        LogitechListed([new("MX Keys S", 80, "keyboard", false)], seen, 0);
+
+        // the keyboard went over to Bluetooth, which gives no charging state: its reading is the current one
+        var kept = BatteryMonitor.LogitechKeepRecent([], seen, 20_000);
+        Assert.Equal(80, Assert.Single(kept).Level);
+        Assert.Equal(70, Assert.Single(BatteryMonitor.AddKept([new("mx keys s", 70, "keyboard", null)], kept)).Level);
+    }
+
+    [Fact]
+    public void LogitechKeepRecent_DoesNotKeepADeviceThatHasNotSaidItsName()
+    {
+        var seen = new Dictionary<string, (DeviceBattery Reading, long At)>();
+        Assert.Single(LogitechListed([new(BatteryMonitor.LogitechUnnamed, 60, "other", null)], seen, 0));
+
+        // the next scan has its name: one device, not two
+        Assert.Equal("MX Keys S", Assert.Single(LogitechListed([new("MX Keys S", 60, "keyboard", null)], seen, 20_000)).Name);
     }
 }
